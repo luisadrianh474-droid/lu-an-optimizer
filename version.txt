@@ -1,3 +1,3 @@
-version=13.2.0
-url=https://github.com/luisadrianh474-droid/lu-an-optimizer/releases/download/v13.2.0/LuAnOptimizer.exe
-sha256=1fa49a28bb016911ac6807a84ad79353968595272b5efcf8af4a170988a1a474
+version=14.0.0
+url=https://github.com/luisadrianh474-droid/lu-an-optimizer/releases/download/v14.0.0/LuAnOptimizer.exe
+sha256=df8f0778833d1d782980997b8e31ed861f146b851271021ef01ff5ab682404d8

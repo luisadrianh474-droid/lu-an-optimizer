@@ -1,4 +1,19 @@
-/* Lu-An Optimizer v13.2 - Timer Resolution + FilterKeys + DNS Jumper + Competitivo
+/* Lu-An Optimizer v14.0 - Timer Resolution + FilterKeys + DNS Jumper + Competitivo
+ * Novedades v14: (1) interruptor Game DVR: apaga la grabacion en
+ * segundo plano de Xbox Game Bar (AppCaptureEnabled y GameDVR_Enabled
+ * a 0, con respaldo/restauracion como el de pantalla completa), (2)
+ * boton Rendimiento Maximo: duplica el plan de energia Ultimate
+ * Performance con powercfg y lo activa con el GUID NUEVO que devuelve
+ * el comando (nunca el de la plantilla); si no se puede (sin admin o
+ * laptop con Modern Standby), avisa y se queda en Alto rendimiento;
+ * al apagarlo, o al restaurar el Modo Competitivo, vuelve el plan
+ * anterior, (3) CORREGIDA la distorsion al bajar con la rueda: al
+ * mover los hijos de la pagina el hueco que dejaban no se repintaba
+ * (solo se invalidaba la franja de la barra) y quedaban pixeles
+ * viejos (texto y botones solapados, manchas rosas). Ahora cada cambio
+ * de desplazamiento repinta TODA la pagina con borrado (fondo + todos
+ * los hijos) y la ventana principal tiene WS_CLIPCHILDREN para que su
+ * repintado de fondo no tape la pagina.
  * Novedades v13.2: arreglo duradero de la carrera del auto-update (en
  * v13.1 el txt ya decia 13.1.0 pero la ultima release era la 13.0.0 y el
  * exe descargado no coincidia con el hash del txt). Ahora UpdateCheck
@@ -123,9 +138,9 @@
 #define FW_SEMIBOLD 600
 #endif
 
-/* ---------- Version (v13.1) ---------- */
-#define APP_VERSION "13.2.0"
-#define APP_VERSION_NUM 13,2,0,0
+/* ---------- Version (v14) ---------- */
+#define APP_VERSION "14.0.0"
+#define APP_VERSION_NUM 14,0,0,0
 #define UPDATE_API_URL "https://api.github.com/repos/luisadrianh474-droid/lu-an-optimizer/releases/latest"
 #define UPDATE_TXT_URL "https://raw.githubusercontent.com/luisadrianh474-droid/lu-an-optimizer/main/version.txt"
 #define UPDATE_RELEASES_URL "https://github.com/luisadrianh474-droid/lu-an-optimizer/releases/latest"
@@ -480,6 +495,14 @@ enum {
     LS_THEME_FIRE,
     LS_THEME_EMERALD,
     LS_THEME_PINK,
+    LS_GAMEDVR,
+    LS_GAMEDVR_OFF,
+    LS_GAMEDVR_ON,
+    LS_ULTPERF,
+    LS_ULTPERF_OFF,
+    LS_ULTPERF_ON,
+    LS_ULTPERF_FAIL,
+    LS_ULTPERF_RESTORED,
     LS_COUNT
 };
 
@@ -742,6 +765,14 @@ static const char *g_langStr[LS_COUNT][2] = {
     { "Fuego", "Fire" }, /* LS_THEME_FIRE */
     { "Esmeralda", "Emerald" }, /* LS_THEME_EMERALD */
     { "Pinkimich", "Pinkimich" }, /* LS_THEME_PINK */
+    { "Game DVR (grabación en segundo plano)", "Game DVR (background recording)" }, /* LS_GAMEDVR */
+    { "Game DVR desactivado (grabación en segundo plano apagada).", "Game DVR off (background recording disabled)." }, /* LS_GAMEDVR_OFF */
+    { "Game DVR activado (grabación en segundo plano encendida).", "Game DVR on (background recording enabled)." }, /* LS_GAMEDVR_ON */
+    { "Rendimiento Máximo", "Ultimate Performance" }, /* LS_ULTPERF */
+    { "Volver a Alto rendimiento", "Back to High Performance" }, /* LS_ULTPERF_OFF */
+    { "Plan Rendimiento Máximo activado.", "Ultimate Performance plan activated." }, /* LS_ULTPERF_ON */
+    { "No se pudo activar Rendimiento Máximo (se necesita administrador; en algunas laptops no existe). Te quedas en Alto rendimiento.", "Could not activate Ultimate Performance (needs administrator; unavailable on some laptops). Staying on High Performance." }, /* LS_ULTPERF_FAIL */
+    { "Plan de energía anterior restaurado.", "Previous power plan restored." }, /* LS_ULTPERF_RESTORED */
 };
 
 static int g_lang = 0; /* 0 = espanol, 1 = English */
@@ -880,8 +911,19 @@ static void PageSetScroll(int idx, int off) {
     if (off < 0) off = 0; if (off > maxOff) off = maxOff;
     int dy = g_pageScroll[idx] - off; /* mover hijos la diferencia */
     g_pageScroll[idx] = off;
-    if (dy) EnumChildWindows(g_pages[idx], PageMoveChild, (LPARAM)dy);
-    ScrollInvalidate(g_pages[idx]); /* v13.1: repintar la barra propia */
+    if (dy) {
+        EnumChildWindows(g_pages[idx], PageMoveChild, (LPARAM)dy);
+        /* v14 (distorsion al bajar): repintar TODA la pagina con
+         * borrado (fondo + todos los hijos). Antes solo se invalidaba
+         * la franja de la barra y se confiaba en que el sistema
+         * borrara el hueco que dejaban los controles al moverse; en
+         * la practica ese hueco no se repintaba y quedaban los pixeles
+         * viejos encima de los nuevos (texto y botones solapados,
+         * manchas del color de acento al bajar en Competitivo). */
+        RedrawWindow(g_pages[idx], NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
+    } else {
+        ScrollInvalidate(g_pages[idx]); /* v13.1: repintar la barra propia */
+    }
 }
 static BOOL CALLBACK PageMeasureChild(HWND h, LPARAM lp) {
     int *maxY = (int *)lp;
@@ -971,6 +1013,7 @@ static void RefreshDynamicTexts(void);
 #define ID_BTN_CLEAN_MEM 1333
 #define ID_LBL_MEM_STATUS 1334
 #define ID_CHK_AUTO_CLEAN 1335
+#define ID_CHK_GAMEDVR 1336 /* v14: Tr(LS_GAMEDVR) */
 /* Bandeja del sistema (system tray, v8) */
 #define WM_TRAYICON (WM_APP+4)
 #define ID_CHK_TRAY_MIN 1401 /* Tr(LS_TRAY_MIN) */
@@ -1001,6 +1044,7 @@ static void RefreshDynamicTexts(void);
 #define ID_LIST_NETHOGS 1704
 #define ID_BTN_KILL_HOG 1705
 #define ID_BTN_REFRESH_HOGS 1706
+#define ID_BTN_ULTPERF 1707 /* v14: plan Rendimiento Maximo */
 /* Ping a servidores de juego + traceroute (v10, pestana Juegos) */
 #define ID_LBL_SERVER_PING 1710
 #define ID_BTN_SERVER_PING 1711
@@ -1238,6 +1282,36 @@ static int RunHidden(const char *cmdline, DWORD *exitCode) {
     DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code);
     if (exitCode) *exitCode = code;
     CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    return code == 0;
+}
+/* v14: como RunHidden pero capturando la salida del comando (para leer
+ * el GUID nuevo que devuelve powercfg -duplicatescheme). Sin ventana
+ * de cmd: CREATE_NO_WINDOW + pipes, nunca _popen/system/WinExec. */
+static int RunHiddenCapture(const char *cmdline, char *out, int outLen) {
+    char buf[1024];
+    strncpy(buf, cmdline, sizeof buf - 1); buf[sizeof buf - 1] = 0;
+    SECURITY_ATTRIBUTES sa; memset(&sa, 0, sizeof sa); sa.nLength = sizeof sa; sa.bInheritHandle = TRUE;
+    HANDLE hRead = NULL, hWrite = NULL;
+    if (!CreatePipe(&hRead, &hWrite, &sa, 0)) return 0;
+    SetHandleInformation(hRead, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOA si; PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof si); si.cb = sizeof si;
+    si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
+    si.wShowWindow = SW_HIDE;
+    si.hStdOutput = hWrite; si.hStdError = hWrite; si.hStdInput = NULL;
+    memset(&pi, 0, sizeof pi);
+    if (!CreateProcessA(NULL, buf, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) {
+        CloseHandle(hRead); CloseHandle(hWrite); return 0;
+    }
+    CloseHandle(hWrite);
+    int n = 0; DWORD got = 0; char chunk[256];
+    while (ReadFile(hRead, chunk, sizeof chunk - 1, &got, NULL) && got > 0) {
+        for (DWORD i = 0; i < got && n < outLen - 1; i++) out[n++] = chunk[i];
+    }
+    out[n] = 0;
+    WaitForSingleObject(pi.hProcess, 15000);
+    DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess); CloseHandle(pi.hThread); CloseHandle(hRead);
     return code == 0;
 }
 static void SetDnsStatus(const char *s) {
@@ -1638,6 +1712,9 @@ static void CleanMemory(void) {
 static int StartPingAll(void); /* definida mas abajo (hilo worker), usada por CompetitiveMode */
 static volatile LONG g_compMeasuring; /* 1 = la medicion de DNS la pidio el Modo Competitivo */
 static char g_prevPowerGuid[64] = {0};
+static int g_ultPerfOn = 0;          /* v14: 1 = plan Rendimiento Maximo activo */
+static char g_ultPerfGuid[64] = {0}; /* v14: GUID duplicado (se crea una sola vez) */
+static char g_ultPrevGuid[64] = {0}; /* v14: plan que habia antes de activar Rend. Maximo */
 static int g_prevGameMode = -1; /* -1 = no existia */
 static void CompLog(const char *line) {
     HWND h = Ctl(ID_COMP_LOG);
@@ -1721,11 +1798,67 @@ static void CompetitiveRestore(void) {
         RunHidden("cmd.exe /c powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e", &code);
         CompLog(Tr(LS_COMP_POWER_BALANCED));
     }
+    /* v14: si el plan Rendimiento Maximo estaba activo, volver a el:
+     * CompetitiveMode lo habia cambiado a Alto rendimiento. */
+    if (g_ultPerfOn && g_ultPerfGuid[0]) {
+        char cmd[256]; DWORD code = 0;
+        snprintf(cmd, sizeof cmd, "cmd.exe /c powercfg /setactive %s", g_ultPerfGuid);
+        RunHidden(cmd, &code);
+    }
     if (g_prevGameMode < 0) RegDelValue(HKEY_CURRENT_USER, "Software\\Microsoft\\GameBar", "AllowAutoGameMode");
     else RegSetDword(HKEY_CURRENT_USER, "Software\\Microsoft\\GameBar", "AllowAutoGameMode", (DWORD)g_prevGameMode);
     CompLog(Tr(LS_COMP_GAMEMODE_RESTORED));
     SetStatus(Tr(LS_COMP_OFF_STATUS));
     UpdateStatusBox(); /* v11 */
+}
+
+/* ---------- Plan Rendimiento Maximo / Ultimate Performance (v14) ----------
+ * Un paso mas que Alto rendimiento: quita las micro-latencias del
+ * ahorro de energia. Se duplica el plan con powercfg -duplicatescheme
+ * y se activa con el GUID NUEVO que devuelve el comando (nunca el
+ * GUID de la plantilla e9a42b02-...). El GUID duplicado se guarda en
+ * g_ultPerfGuid para no crear un plan nuevo en cada clic.
+ * Si no se puede (sin administrador, o laptop con Modern Standby
+ * donde el plan no existe), devuelve 0 y el plan actual no cambia.
+ * Al apagarlo vuelve el plan que habia antes (o Alto rendimiento si
+ * el Modo Competitivo sigue activo, que es su plan). */
+static int ActivateUltimatePerf(void) {
+    char guid[64] = {0};
+    if (g_ultPerfGuid[0]) {
+        strncpy(guid, g_ultPerfGuid, sizeof guid - 1);
+    } else {
+        char out[1024] = {0};
+        if (!RunHiddenCapture("cmd.exe /c powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61", out, sizeof out)) return 0;
+        /* La salida trae "Power Scheme GUID: {guid}" (en espanol
+         * "GUID del esquema de energia: {guid}"): el GUID nuevo esta
+         * entre llaves, en cualquier idioma. */
+        char *a = strchr(out, '{'), *b = a ? strchr(a, '}') : NULL;
+        if (!a || !b || b - a < 10) return 0;
+        int n = (int)(b - a - 1); if (n > 60) n = 60;
+        memcpy(guid, a + 1, n); guid[n] = 0;
+        strncpy(g_ultPerfGuid, guid, sizeof g_ultPerfGuid - 1);
+    }
+    GetActivePowerGuid(g_ultPrevGuid, sizeof g_ultPrevGuid);
+    char cmd[256]; DWORD code = 0;
+    snprintf(cmd, sizeof cmd, "cmd.exe /c powercfg /setactive %s", guid);
+    if (!RunHidden(cmd, &code)) return 0;
+    g_ultPerfOn = 1;
+    return 1;
+}
+static void RestoreUltimatePerf(void) {
+    if (!g_ultPerfOn) return;
+    g_ultPerfOn = 0;
+    DWORD code = 0;
+    if (g_compActive) {
+        /* El Modo Competitivo sigue activo: su plan es Alto rendimiento. */
+        RunHidden("cmd.exe /c powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", &code);
+    } else if (g_ultPrevGuid[0]) {
+        char cmd[256];
+        snprintf(cmd, sizeof cmd, "cmd.exe /c powercfg /setactive %s", g_ultPrevGuid);
+        RunHidden(cmd, &code);
+    } else {
+        RunHidden("cmd.exe /c powercfg /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c", &code);
+    }
 }
 
 /* ---------- Ping en hilos worker (correccion v6) ----------
@@ -1901,6 +2034,29 @@ static void ToggleFSE(void) {
         if (g_prevFSEHonor < 0) RegDelValue(HKEY_CURRENT_USER, "System\\GameConfigStore", "GameDVR_HonorUserFSEBehaviorMode");
         else RegSetDword(HKEY_CURRENT_USER, "System\\GameConfigStore", "GameDVR_HonorUserFSEBehaviorMode", (DWORD)g_prevFSEHonor);
         SetStatus(Tr(LS_FSE_ON));
+    }
+}
+/* ---------- Game DVR (v14) ----------
+ * Apaga la grabacion en segundo plano de Xbox Game Bar, que cuesta
+ * CPU/GPU mientras se juega. Mismo patron de respaldo/restauracion
+ * que ToggleFSE: se guardan los valores previos y al apagar el
+ * interruptor vuelven (o se borra el valor si no existia). Sin
+ * reinicio obligatorio. No afecta a Valorant. */
+static int g_prevGameDvrCap = -1, g_prevGameDvrEn = -1;
+static void ToggleGameDVR(void) {
+    if (IsChecked(ID_CHK_GAMEDVR) == BST_CHECKED) {
+        DWORD v = 0;
+        g_prevGameDvrCap = RegGetDword(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "AppCaptureEnabled", &v) ? (int)v : -1;
+        g_prevGameDvrEn = RegGetDword(HKEY_CURRENT_USER, "System\\GameConfigStore", "GameDVR_Enabled", &v) ? (int)v : -1;
+        RegSetDword(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "AppCaptureEnabled", 0);
+        RegSetDword(HKEY_CURRENT_USER, "System\\GameConfigStore", "GameDVR_Enabled", 0);
+        SetStatus(Tr(LS_GAMEDVR_OFF));
+    } else {
+        if (g_prevGameDvrCap < 0) RegDelValue(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "AppCaptureEnabled");
+        else RegSetDword(HKEY_CURRENT_USER, "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "AppCaptureEnabled", (DWORD)g_prevGameDvrCap);
+        if (g_prevGameDvrEn < 0) RegDelValue(HKEY_CURRENT_USER, "System\\GameConfigStore", "GameDVR_Enabled");
+        else RegSetDword(HKEY_CURRENT_USER, "System\\GameConfigStore", "GameDVR_Enabled", (DWORD)g_prevGameDvrEn);
+        SetStatus(Tr(LS_GAMEDVR_ON));
     }
 }
 /* MinGW/Zig solo expone la version ancha de Toolhelp32: PROCESSENTRY32W */
@@ -3096,6 +3252,8 @@ static void RefreshDynamicTexts(void) {
     /* Ultra: etiqueta y boton segun su estado */
     SetWindowTextA(Ctl(ID_LBL_ULTRA_STATUS), g_ultraOn ? Tr(LS_ULTRA_ON) : Tr(LS_ULTRA_OFF));
     SetWindowTextA(Ctl(ID_ULTRA_ON), g_ultraOn ? Tr(LS_ULTRA_BTN_OFF) : Tr(LS_ULTRA_BTN_ON));
+    /* Rendimiento Maximo (v14): etiqueta del boton segun su estado */
+    SetWindowTextA(Ctl(ID_BTN_ULTPERF), g_ultPerfOn ? Tr(LS_ULTPERF_OFF) : Tr(LS_ULTPERF));
     /* Ping en vivo: si hay muestras, reconstruir; si no, el texto inicial */
     if (g_liveCount > 0) { char b[256]; LivePingText(b, sizeof b); SetWindowTextA(Ctl(ID_LBL_LIVE_PING), b); }
     /* Ping a servidores: si ya se midio, reconstruir */
@@ -4083,30 +4241,37 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         MakeLabelK(hwnd, 20, 1372, 620, 20, LS_MEM_INIT, g_font, ID_LBL_MEM_STATUS);
         HWND ca = MakeToggleK(hwnd, 20, 1396, 420, LS_AUTO_CLEAN, ID_CHK_AUTO_CLEAN);
 
+        /* --- Game DVR (v14): una fila propia tras la limpieza
+         * automatica; Monitor, Auto-actualizacion y Ultra bajan 30 px
+         * (la lista de apps con red queda en 1746, aun dentro del
+         * rango Competitivo 950-1759). --- */
+        MakeToggleK(hwnd, 20, 1420, 620, LS_GAMEDVR, ID_CHK_GAMEDVR);
+
         /* --- Monitor en pantalla (v9) --- */
-        MakeLabelK(hwnd, 20, 1420, 300, 22, LS_MONITOR_TITLE, g_fontSection, 0);
-        HWND co = MakeToggleK(hwnd, 20, 1444, 160, LS_SHOW_MONITOR, ID_CHK_OVERLAY);
-        HWND cc = MakeToggleK(hwnd, 200, 1444, 260, LS_CLICK_THROUGH, ID_CHK_OVERLAY_CLICK);
-        MakeLabelK(hwnd, 20, 1468, 620, 18, LS_FPS_NOTE, g_font, 0);
+        MakeLabelK(hwnd, 20, 1450, 300, 22, LS_MONITOR_TITLE, g_fontSection, 0);
+        HWND co = MakeToggleK(hwnd, 20, 1474, 160, LS_SHOW_MONITOR, ID_CHK_OVERLAY);
+        HWND cc = MakeToggleK(hwnd, 200, 1474, 260, LS_CLICK_THROUGH, ID_CHK_OVERLAY_CLICK);
+        MakeLabelK(hwnd, 20, 1498, 620, 18, LS_FPS_NOTE, g_font, 0);
 
         /* --- Auto-actualizacion (v9) --- */
-        MakeLabelK(hwnd, 20, 1492, 300, 22, LS_UPDATES_TITLE, g_fontSection, 0);
-        MakeButtonK(hwnd, 20, 1516, 220, 32, LS_CHECK_UPDATES, ID_BTN_CHECK_UPDATE);
-        HWND cu = MakeToggleK(hwnd, 252, 1522, 300, LS_AUTO_UPDATE, ID_CHK_AUTO_UPDATE);
+        MakeLabelK(hwnd, 20, 1522, 300, 22, LS_UPDATES_TITLE, g_fontSection, 0);
+        MakeButtonK(hwnd, 20, 1546, 220, 32, LS_CHECK_UPDATES, ID_BTN_CHECK_UPDATE);
+        HWND cu = MakeToggleK(hwnd, 252, 1552, 300, LS_AUTO_UPDATE, ID_CHK_AUTO_UPDATE);
 
-        /* --- Modo Ultra Baja Latencia (v10): Y absoluta 1560+, se
+        /* --- Modo Ultra Baja Latencia (v10): Y absoluta 1590+, se
          * reparenta a la pagina Competitivo (rango 950-1759). --- */
-        MakeLabelK(hwnd, 20, 1560, 400, 22, LS_ULTRA_TITLE, g_fontSection, 0);
-        MakeLabelK(hwnd, 20, 1584, 620, 18, LS_ULTRA_NOTE, g_font, 0);
-        MakeButtonK(hwnd, 20, 1606, 300, 36, LS_ULTRA_BTN_ON, ID_ULTRA_ON);
-        MakeButtonK(hwnd, 330, 1606, 150, 36, LS_ULTRA_RESTORE, ID_ULTRA_RESTORE);
-        MakeLabelK(hwnd, 20, 1648, 620, 18, LS_ULTRA_OFF, g_font, ID_LBL_ULTRA_STATUS);
-        MakeToggleK(hwnd, 20, 1670, 600, LS_GPU_SCHED, ID_CHK_GPU_SCHED);
-        MakeLabelK(hwnd, 20, 1698, 380, 18, LS_NETHOGS_LBL, g_font, 0);
-        HWND hl = CreateWindowExA(0, "LISTBOX", "", WS_CHILD|WS_VISIBLE|LBS_NOTIFY|WS_VSCROLL|WS_BORDER, 20, 1716, 380, 40, hwnd, (HMENU)(INT_PTR)ID_LIST_NETHOGS, g_hInst, NULL);
+        MakeLabelK(hwnd, 20, 1590, 400, 22, LS_ULTRA_TITLE, g_fontSection, 0);
+        MakeLabelK(hwnd, 20, 1614, 620, 18, LS_ULTRA_NOTE, g_font, 0);
+        MakeButtonK(hwnd, 20, 1636, 260, 36, LS_ULTRA_BTN_ON, ID_ULTRA_ON);
+        MakeButtonK(hwnd, 290, 1636, 130, 36, LS_ULTRA_RESTORE, ID_ULTRA_RESTORE);
+        MakeButtonK(hwnd, 430, 1636, 210, 36, LS_ULTPERF, ID_BTN_ULTPERF);
+        MakeLabelK(hwnd, 20, 1678, 620, 18, LS_ULTRA_OFF, g_font, ID_LBL_ULTRA_STATUS);
+        MakeToggleK(hwnd, 20, 1700, 600, LS_GPU_SCHED, ID_CHK_GPU_SCHED);
+        MakeLabelK(hwnd, 20, 1728, 380, 18, LS_NETHOGS_LBL, g_font, 0);
+        HWND hl = CreateWindowExA(0, "LISTBOX", "", WS_CHILD|WS_VISIBLE|LBS_NOTIFY|WS_VSCROLL|WS_BORDER, 20, 1746, 380, 40, hwnd, (HMENU)(INT_PTR)ID_LIST_NETHOGS, g_hInst, NULL);
         SendMessage(hl, WM_SETFONT, (WPARAM)g_font, TRUE);
-        MakeButtonK(hwnd, 410, 1716, 140, 32, LS_KILL_HOG, ID_BTN_KILL_HOG);
-        MakeButtonK(hwnd, 560, 1716, 80, 32, LS_REFRESH_HOGS, ID_BTN_REFRESH_HOGS);
+        MakeButtonK(hwnd, 410, 1746, 140, 32, LS_KILL_HOG, ID_BTN_KILL_HOG);
+        MakeButtonK(hwnd, 560, 1746, 80, 32, LS_REFRESH_HOGS, ID_BTN_REFRESH_HOGS);
 
         /* --- Pestana Juegos (v9): Y absoluta 1760+, se reparenta a la 5a pagina --- */
         MakeLabelK(hwnd, 20, 1760, 300, 22, LS_GAMES_TITLE, g_fontSection, 0);
@@ -4433,6 +4598,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             UpdateStatusBox(); /* v11 */
             break;
         }
+        case ID_BTN_ULTPERF: { /* v14: plan Rendimiento Maximo (toggle) */
+            if (!g_ultPerfOn) {
+                if (ActivateUltimatePerf()) {
+                    SetWindowTextA(Ctl(ID_BTN_ULTPERF), Tr(LS_ULTPERF_OFF));
+                    SetStatus(Tr(LS_ULTPERF_ON));
+                } else {
+                    MessageBoxA(hwnd, Tr(LS_ULTPERF_FAIL), Tr(LS_ULTPERF), MB_OK | MB_ICONWARNING);
+                    SetStatus(Tr(LS_ULTPERF_FAIL));
+                }
+            } else {
+                RestoreUltimatePerf();
+                SetWindowTextA(Ctl(ID_BTN_ULTPERF), Tr(LS_ULTPERF));
+                SetStatus(Tr(LS_ULTPERF_RESTORED));
+            }
+            break;
+        }
         case ID_CHK_GPU_SCHED: {
             DWORD v = (IsChecked(ID_CHK_GPU_SCHED) == BST_CHECKED) ? 1 : 0;
             if (RegSetDwordOk(HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "HwSchMode", v))
@@ -4452,6 +4633,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case ID_PING_ALL: StartPingAll(); break;
         case ID_CHK_MOUSE_ACCEL: ToggleMouseAccel(); break;
         case ID_CHK_FSE: ToggleFSE(); break;
+        case ID_CHK_GAMEDVR: ToggleGameDVR(); break;
         case ID_BTN_CLOSE_APPS: CloseBackgroundApps(); break;
         case ID_BTN_CLEAN_MEM: CleanMemory(); break;
         case ID_CHK_AUTO_CLEAN:
@@ -4693,7 +4875,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
     char winTitle[64];
     snprintf(winTitle, sizeof winTitle, "Lu-An Optimizer v%s", APP_VERSION);
     HWND hwnd = CreateWindowExA(0, "LuAnOptimizer", winTitle,
-        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN,
         winX, winY, 700, 560, NULL, NULL, hInst, NULL);
     if (!hwnd) return 1;
     ShowWindow(hwnd, show); UpdateWindow(hwnd);

@@ -1,4 +1,4 @@
-# Lu-An Optimizer — Timer + FilterKeys + DNS + Competitivo + Juegos (v13.2)
+# Lu-An Optimizer — Timer + FilterKeys + DNS + Competitivo + Juegos (v14)
 
 Un solo archivo `LuAnOptimizer.exe`. Doble clic y se abre.
 No necesita Python, no necesita .NET, no necesita instalar nada.
@@ -7,7 +7,13 @@ Compatible con **Windows 7, 8, 10 y 11** (64 bits).
 Escrito en C con la API de Windows, por eso es un .exe nativo y ligero
 (icono incluido). Logo LU-AN incluido dentro de la ventana
 **y como icono del archivo en el Explorador**.
-Versión incrustada **13.2.0.0** (se ve en Propiedades del .exe > Detalles).
+Versión incrustada **14.0.0.0** (se ve en Propiedades del .exe > Detalles).
+
+## Novedades de la v14 (Game DVR off + Rendimiento Máximo + arreglo del desplazamiento)
+
+- **Game DVR apagado** (pestaña Competitivo): interruptor que apaga la grabación en segundo plano de Xbox Game Bar (`AppCaptureEnabled` y `GameDVR_Enabled` a 0), con respaldo y restauración de los valores anteriores, como el de pantalla completa. No afecta a Valorant y no pide reinicio.
+- **Plan Rendimiento Máximo** (pestaña Competitivo, junto a los botones de Ultra): duplica el plan Ultimate Performance con `powercfg` y lo activa con el GUID nuevo que devuelve el comando. Si no se puede (sin administrador, o laptop con Modern Standby donde el plan no existe), avisa y se queda en Alto rendimiento. Al apagarlo, o al restaurar el Modo Competitivo, vuelve el plan anterior.
+- **Arreglada la distorsión al bajar con la rueda**: al desplazar una pestaña, el hueco que dejaban los controles al moverse no se repintaba y quedaban los píxeles viejos encima (texto y botones solapados, manchas del color del tema). Ahora cada cambio de desplazamiento repinta toda la página con borrado.
 
 ## Novedades de la v13.2 (arreglo duradero de la carrera del auto-update)
 
@@ -655,7 +661,6 @@ Notas de compilación:
   (KB2999226); en un Win7 sin actualizar podría faltar.
 - La limpieza de memoria standby y el cambio de plan de energía
   pueden necesitar administrador.
-
 ## Code signing policy
 
 Free code signing provided by SignPath.io, certificate by SignPath Foundation.
